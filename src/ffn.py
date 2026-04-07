@@ -44,9 +44,9 @@ config_map = {
     "seed": 1337,
     # I/O
     "verbose": False,
-    "checkpoint_path": "best_model.pt",
+    "checkpoint_path": "../results/ffn/best_model.pt",
     "log_every": 50,  # print loss every N batches
-    "plot_path": "training_curves.png",
+    "plot_path": "../results/ffn/training_curves.png",
 }
 
 LABEL_MAP = {"left": 0, "center": 1, "right": 2}
@@ -332,7 +332,7 @@ def run_train(config_options):
         max_size=config_options["vocab_size"], min_freq=config_options["min_freq"]
     )
     vocab.build(train_df["clean_text"].fillna("").tolist(), config_options["verbose"])
-    vocab.save("vocab.pt")
+    vocab.save("../results/ffn/vocab.pt")
 
     train_ds = NewsDataset(train_df, vocab, config_options["max_seq_len"])
     val_ds = NewsDataset(val_df, vocab, config_options["max_seq_len"])
@@ -394,7 +394,7 @@ def run_train(config_options):
 def run_eval(config_options):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    vocab = Vocab.load("vocab.pt")
+    vocab = Vocab.load("../results/ffn/vocab.pt")
     _, _, test_df = load_data(config_options)
     test_ds = NewsDataset(test_df, vocab, config_options["max_seq_len"])
     test_loader = DataLoader(
@@ -430,7 +430,7 @@ def run_eval(config_options):
 
 def run_predict(config_options, text: str):
     device = torch.device("cpu")
-    vocab = Vocab.load("vocab.pt")
+    vocab = Vocab.load("../results/ffn/vocab.pt")
     model = NewsClassifier(config_options, vocab_size=len(vocab)).to(device)
     model.load_state_dict(
         torch.load(
@@ -482,7 +482,7 @@ def main():
         if not args.text:
             parser.error("--mode predict requires --text")
         if not os.path.exists(config_options["checkpoint_path"]) or not os.path.exists(
-            "vocab.pt"
+            "../results/ffn/vocab.pt"
         ):
             parser.error("No trained model found. Run --mode train first.")
         run_predict(config_options, args.text)
