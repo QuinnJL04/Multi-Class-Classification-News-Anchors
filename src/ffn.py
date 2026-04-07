@@ -32,7 +32,7 @@ config_map = {
     "n_heads": 4,  # number of attention heads (embed_dim must be divisible)
     "n_layers": 2,  # number of transformer encoder layers
     "ff_dim": 256,  # feed-forward hidden dim inside transformer
-    "dropout": 0.3,
+    "dropout": 0.4,
     # Classification head
     "classification_hidden_dim": 128,  # hidden dim of the final MLP classifier head
     # Training
