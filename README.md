@@ -9,3 +9,11 @@ Visualization of where new channels lean.
 
 ### If you cloned the repo without having run the above command, use this:
 - `git submodule update --init`
+
+## Installation & Operation
+- Run `pip install -r requirements.txt` in the root of this project to install all necessary dependencies
+- Change directory to `src`. Stay in `src` directory for next couple commands:
+    - Run `python preprocess.py` to generate the necessary data splits
+    - Run `python ffn.py --mode train` to train the feed forward neural network on the data. This'll also generate training curve plots at `src/training_curves.png`
+    - Run `python ffn.py --mode eval` to evaluate the models performance and get a description of the evaluation
+    - Run `python ffn.py --mode predict --text "Article text here"` to predict the class for your text (AKA see the model in action)
