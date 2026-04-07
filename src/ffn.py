@@ -21,7 +21,7 @@ from torch.utils.data import DataLoader, Dataset
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 
-CONFIG = {
+config_map = {
     # Data
     "data_dir": "../data/processed",
     "max_seq_len": 256,  # max tokens per article (truncate/pad to this)
@@ -32,7 +32,7 @@ CONFIG = {
     "n_heads": 4,  # number of attention heads (embed_dim must be divisible)
     "n_layers": 2,  # number of transformer encoder layers
     "ff_dim": 256,  # feed-forward hidden dim inside transformer
-    "dropout": 0.8,
+    "dropout": 0.3,
     # Classification head
     "classification_hidden_dim": 128,  # hidden dim of the final MLP classifier head
     # Training
@@ -464,7 +464,7 @@ def main():
     parser.add_argument("--verbose", "--v", action="store_true", default=False)
     args = parser.parse_args()
 
-    config_options = CONFIG.copy()
+    config_options = config_map.copy()
 
     verbose = args.verbose
     config_options["verbose"] = verbose
