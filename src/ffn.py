@@ -20,6 +20,7 @@ import torch.nn.functional
 from torch.utils.data import DataLoader, Dataset
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
+import spacy
 
 config_map = {
     # Data
@@ -42,6 +43,8 @@ config_map = {
     "weight_decay": 1e-2,
     "grad_clip": 1.0,
     "seed": 1337,
+    "early_stopping": True,
+    "early_stopping_patience": 10,
     # I/O
     "verbose": False,
     "checkpoint_path": "../results/ffn/best_model.pt",
@@ -60,13 +63,19 @@ def set_seed(seed: int):
 
 
 class Vocab:
-    PAD, UNK, CLS = "<pad>", "<unk>", "<cls>"
+    PAD, UNK, CLS, SEP = "<pad>", "<unk>", "<cls>", "<sep>"
 
     def __init__(self, max_size: int, min_freq: int):
         self.max_size = max_size
         self.min_freq = min_freq
         self.word2idx: dict = {}
         self.idx2word: list = []
+
+
+    def tokenize(self, text: str):
+        nlp = spacy.load("en_core_web_sm")
+        return [token.text.lower() for token in nlp(text)]
+
 
     def build(self, texts: list[str], verbose: bool):
         from collections import Counter
@@ -89,13 +98,18 @@ class Vocab:
         if verbose:
             print(f"Vocabulary size: {len(self.idx2word)}")
 
-    def encode(self, text: str, max_len: int) -> list[int]:
+    def encode(self, title_text: str, article_text: str, max_len: int) -> list[int]:
         unk_id = self.word2idx[self.UNK]
         cls_id = self.word2idx[self.CLS]
         pad_id = self.word2idx[self.PAD]
-        tokens = [self.word2idx.get(w, unk_id) for w in text.lower().split()]
+        sep_id = self.word2idx[self.SEP]
 
-        tokens = [cls_id] + tokens[: max_len - 1]
+        title_tokens = [self.word2idx.bget(w, unk_id) for w in self.tokenize(title_text)]
+
+        article_tokens = [self.word2idx.get(w, unk_id) for w in self.tokenize(article_text)]
+
+        tokens = [cls_id] + title_tokens + [sep_id] + article_tokens
+        tokens = tokens[:max_len]
         tokens += [pad_id] * (max_len - len(tokens))
         return tokens
 
@@ -118,14 +132,15 @@ class NewsDataset(Dataset):
     def __init__(self, df: pd.DataFrame, vocab: Vocab, max_len: int):
         self.vocab = vocab
         self.max_len = max_len
-        self.texts = df["clean_text"].fillna("").tolist()
+        self.title_texts = df["text"].fillna("").tolist()
+        self.article_texts = df["clean_text"].fillna("").tolist()
         self.labels = [LABEL_MAP[str(label).lower()] for label in df["label"].tolist()]
 
     def __len__(self):
         return len(self.labels)
 
     def __getitem__(self, idx):
-        tokens = self.vocab.encode(self.texts[idx], self.max_len)
+        tokens = self.vocab.encode(self.title_texts[idx], self.article_texts[idx], self.max_len)
         x = torch.tensor(tokens, dtype=torch.long)
         y = torch.tensor(self.labels[idx], dtype=torch.long)
         return x, y
@@ -358,6 +373,7 @@ def run_train(config_options):
 
     history = {"train_loss": [], "val_loss": [], "train_acc": [], "val_acc": []}
     best_val_acc = 0.0
+    epochs_since_improvement = 0
 
     for epoch in range(1, config_options["num_epochs"] + 1):
         t0 = time.time()
@@ -384,6 +400,14 @@ def run_train(config_options):
             torch.save(model.state_dict(), config_options["checkpoint_path"])
             if config_options["verbose"]:
                 print(f"Saved best model (val acc={round(best_val_acc, 4)})")
+
+        if config_options["early_stopping"]:
+            if epochs_since_improvement >= config_options["early_stopping_patience"]:
+                if config_options["verbose"]:
+                    print(f"Early stopping after {epoch} epochs")
+                break
+
+            epochs_since_improvement += 1
 
     if config_options["verbose"]:
         print(f"\nBest validation accuracy: {round(best_val_acc, 4)}")
@@ -428,7 +452,7 @@ def run_eval(config_options):
         print(f"{label}: {round(acc, 4)}  ({counts['correct']}/{counts['total']})")
 
 
-def run_predict(config_options, text: str):
+def run_predict(config_options, text: str, title: str):
     device = torch.device("cpu")
     vocab = Vocab.load("../results/ffn/vocab.pt")
     model = NewsClassifier(config_options, vocab_size=len(vocab)).to(device)
@@ -440,7 +464,7 @@ def run_predict(config_options, text: str):
     model.eval()
 
     tokens = torch.tensor(
-        vocab.encode(text, config_options["max_seq_len"]), dtype=torch.long
+        vocab.encode(title, text, config_options["max_seq_len"]), dtype=torch.long
     ).unsqueeze(0)
     with torch.no_grad():
         logits = model(tokens)
@@ -457,6 +481,7 @@ def run_predict(config_options, text: str):
 def main():
     parser = argparse.ArgumentParser(description="News bias classifier")
     parser.add_argument("--mode", choices=["train", "eval", "predict"], required=True)
+    parser.add_argument("--title", type=str, default="", help="Title for the made up article text to be used with --mode predict")
     parser.add_argument(
         "--text", type=str, default="", help="Article text for --mode predict"
     )
@@ -485,7 +510,7 @@ def main():
             "../results/ffn/vocab.pt"
         ):
             parser.error("No trained model found. Run --mode train first.")
-        run_predict(config_options, args.text)
+        run_predict(config_options, args.text, args.title)
 
 
 if __name__ == "__main__":
