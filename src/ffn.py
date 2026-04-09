@@ -27,7 +27,7 @@ config_map = {
     "data_dir": "../data/processed",
     "max_seq_len": 256,  # max tokens per article (truncate/pad to this)
     "vocab_size": 20_000,  # vocabulary size (top-k words kept)
-    "min_freq": 3,  # minimum word frequency to include in vocab
+    "min_freq": 2,  # minimum word frequency to include in vocab
     # Model architecture
     "embed_dim": 128,  # token embedding dimension
     "n_heads": 4,  # number of attention heads (embed_dim must be divisible)
@@ -44,7 +44,7 @@ config_map = {
     "grad_clip": 1.0,
     "seed": 1337,
     "early_stopping": True,
-    "early_stopping_patience": 10,
+    "early_stopping_patience": 30,
     # I/O
     "verbose": False,
     "checkpoint_path": "../results/ffn/best_model.pt",
@@ -70,12 +70,11 @@ class Vocab:
         self.min_freq = min_freq
         self.word2idx: dict = {}
         self.idx2word: list = []
-
+        # pay the cost of loading the language model just once at startup
+        self.nlp = spacy.load("en_core_web_sm")
 
     def tokenize(self, text: str):
-        nlp = spacy.load("en_core_web_sm")
-        return [token.text.lower() for token in nlp(text)]
-
+        return [token.text.lower() for token in self.nlp(text)]
 
     def build(self, texts: list[str], verbose: bool):
         from collections import Counter
@@ -85,7 +84,7 @@ class Vocab:
             counter.update(text.lower().split())
 
         # Special tokens first
-        specials = [self.PAD, self.UNK, self.CLS]
+        specials = [self.PAD, self.UNK, self.CLS, self.SEP]
         vocab_words = specials + [
             w
             for w, c in counter.most_common()
@@ -104,9 +103,11 @@ class Vocab:
         pad_id = self.word2idx[self.PAD]
         sep_id = self.word2idx[self.SEP]
 
-        title_tokens = [self.word2idx.bget(w, unk_id) for w in self.tokenize(title_text)]
+        title_tokens = [self.word2idx.get(w, unk_id) for w in self.tokenize(title_text)]
 
-        article_tokens = [self.word2idx.get(w, unk_id) for w in self.tokenize(article_text)]
+        article_tokens = [
+            self.word2idx.get(w, unk_id) for w in self.tokenize(article_text)
+        ]
 
         tokens = [cls_id] + title_tokens + [sep_id] + article_tokens
         tokens = tokens[:max_len]
@@ -130,20 +131,28 @@ class Vocab:
 
 class NewsDataset(Dataset):
     def __init__(self, df: pd.DataFrame, vocab: Vocab, max_len: int):
-        self.vocab = vocab
-        self.max_len = max_len
-        self.title_texts = df["text"].fillna("").tolist()
-        self.article_texts = df["clean_text"].fillna("").tolist()
-        self.labels = [LABEL_MAP[str(label).lower()] for label in df["label"].tolist()]
+        titles = df["title"].fillna("").tolist()
+        article_text = df["clean_text"].fillna("").tolist()
+
+        encoded = [
+            vocab.encode(title, article, max_len)
+            for title, article in zip(titles, article_text)
+        ]
+
+        self.encodings = torch.tensor(encoded, dtype=torch.long)
+        self.labels = torch.tensor(
+            [
+                torch.tensor(LABEL_MAP[str(label).lower()], dtype=torch.long)
+                for label in df["label"].tolist()
+            ],
+            dtype=torch.long,
+        )
 
     def __len__(self):
         return len(self.labels)
 
     def __getitem__(self, idx):
-        tokens = self.vocab.encode(self.title_texts[idx], self.article_texts[idx], self.max_len)
-        x = torch.tensor(tokens, dtype=torch.long)
-        y = torch.tensor(self.labels[idx], dtype=torch.long)
-        return x, y
+        return self.encodings[idx], self.labels[idx]
 
 
 class PositionalEncoding(nn.Module):
@@ -225,13 +234,6 @@ class NewsClassifier(nn.Module):
 
 
 def plot_curves(history: dict, path: str):
-    """
-    Save a 2-panel PNG:
-      top panel  — cross-entropy loss (train vs val), with overfit gap shaded
-      bottom panel — accuracy (train vs val)
-
-    `history` keys: train_loss, val_loss, train_acc, val_acc  (one value per epoch)
-    """
     epochs = list(range(1, len(history["train_loss"]) + 1))
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 8), sharex=True)
@@ -353,10 +355,10 @@ def run_train(config_options):
     val_ds = NewsDataset(val_df, vocab, config_options["max_seq_len"])
 
     train_loader = DataLoader(
-        train_ds, batch_size=config_options["batch_size"], shuffle=True, num_workers=2
+        train_ds, batch_size=config_options["batch_size"], shuffle=True
     )
     val_loader = DataLoader(
-        val_ds, batch_size=config_options["batch_size"], shuffle=False, num_workers=2
+        val_ds, batch_size=config_options["batch_size"], shuffle=False
     )
 
     model = NewsClassifier(config_options, vocab_size=len(vocab)).to(device)
@@ -374,6 +376,11 @@ def run_train(config_options):
     history = {"train_loss": [], "val_loss": [], "train_acc": [], "val_acc": []}
     best_val_acc = 0.0
     epochs_since_improvement = 0
+
+    if config_options["verbose"]:
+        print(
+            f"Beginning model training. Training for {config_options['num_epochs']} epochs"
+        )
 
     for epoch in range(1, config_options["num_epochs"] + 1):
         t0 = time.time()
@@ -422,7 +429,7 @@ def run_eval(config_options):
     _, _, test_df = load_data(config_options)
     test_ds = NewsDataset(test_df, vocab, config_options["max_seq_len"])
     test_loader = DataLoader(
-        test_ds, batch_size=config_options["batch_size"], shuffle=False, num_workers=2
+        test_ds, batch_size=config_options["batch_size"], shuffle=False
     )
 
     model = NewsClassifier(config_options, vocab_size=len(vocab)).to(device)
@@ -481,7 +488,12 @@ def run_predict(config_options, text: str, title: str):
 def main():
     parser = argparse.ArgumentParser(description="News bias classifier")
     parser.add_argument("--mode", choices=["train", "eval", "predict"], required=True)
-    parser.add_argument("--title", type=str, default="", help="Title for the made up article text to be used with --mode predict")
+    parser.add_argument(
+        "--title",
+        type=str,
+        default="",
+        help="Title for the made up article text to be used with --mode predict",
+    )
     parser.add_argument(
         "--text", type=str, default="", help="Article text for --mode predict"
     )

@@ -12,6 +12,7 @@ Visualization of where new channels lean.
 
 ## Installation & Operation
 - Run `pip install -r requirements.txt` in the root of this project to install all necessary dependencies
+- Make sure you've downloaded the spacy `en_core_web_sm` package. E.g. run `spacy download en_core_web_sm`
 - Change directory to `src`. Stay in `src` directory for next couple commands:
     - Run `python preprocess.py` to generate the necessary data splits
     - Run `python ffn.py --mode train` to train the feed forward neural network on the data. This'll also generate training curve plots at `src/training_curves.png`
