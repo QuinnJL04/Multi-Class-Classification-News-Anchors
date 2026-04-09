@@ -4,3 +4,4 @@ beautifulsoup4
 scikit-learn
 torch
 matplotlib
+spacy
