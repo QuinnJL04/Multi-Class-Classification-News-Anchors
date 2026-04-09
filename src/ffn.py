@@ -90,7 +90,7 @@ class Vocab:
             for w, c in counter.most_common()
             if c >= self.min_freq and w not in specials
         ]
-        if verbose:
+        if len(vocab_words) > self.max_size and verbose:
             print(
                 f"length of vocab words {len(vocab_words)} exceeds max size {self.max_size}"
             )
