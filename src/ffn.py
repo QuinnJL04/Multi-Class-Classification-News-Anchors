@@ -30,7 +30,7 @@ config_map = {
     "min_freq": 2,  # minimum word frequency to include in vocab
     # Model architecture
     "embed_dim": 128,  # token embedding dimension
-    "n_heads": 4,  # number of attention heads (embed_dim must be divisible)
+    "n_heads": 8,  # number of attention heads (embed_dim must be divisible)
     "n_layers": 2,  # number of transformer encoder layers
     "ff_dim": 256,  # feed-forward hidden dim inside transformer
     "dropout": 0.4,
@@ -38,13 +38,13 @@ config_map = {
     "classification_hidden_dim": 128,  # hidden dim of the final MLP classifier head
     # Training
     "batch_size": 32,
-    "num_epochs": 100,
-    "learning_rate": 3e-4,
-    "weight_decay": 1e-2,
+    "num_epochs": 1000,
+    "learning_rate": 1e-4,
+    "weight_decay": 1e-3,
     "grad_clip": 1.0,
     "seed": 1337,
-    "early_stopping": True,
-    "early_stopping_patience": 30,
+    "early_stopping": False,
+    "early_stopping_patience": 80,
     # I/O
     "verbose": False,
     "checkpoint_path": "../results/ffn/best_model.pt",
@@ -90,6 +90,10 @@ class Vocab:
             for w, c in counter.most_common()
             if c >= self.min_freq and w not in specials
         ]
+        if verbose:
+            print(
+                f"length of vocab words {len(vocab_words)} exceeds max size {self.max_size}"
+            )
         vocab_words = vocab_words[: self.max_size]
 
         self.idx2word = vocab_words
@@ -233,18 +237,22 @@ class NewsClassifier(nn.Module):
         return logits
 
 
-def plot_curves(history: dict, path: str):
+def plot_curves(history: dict, config_options: dict):
+    path = config_options["plot_path"]
+
     epochs = list(range(1, len(history["train_loss"]) + 1))
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 8), sharex=True)
-    fig.suptitle("Training Curves", fontsize=14, fontweight="bold")
+    fig.suptitle(
+        f"Training Curves for {epochs[-1]} epochs", fontsize=14, fontweight="bold"
+    )
 
     ax1.plot(
         epochs,
         history["train_loss"],
         "o-",
         label="Train loss",
-        color="#2563eb",
+        color="r",
         linewidth=2,
         markersize=5,
     )
@@ -253,7 +261,7 @@ def plot_curves(history: dict, path: str):
         history["val_loss"],
         "s--",
         label="Val loss",
-        color="#dc2626",
+        color="b",
         linewidth=2,
         markersize=5,
     )
@@ -405,6 +413,8 @@ def run_train(config_options):
         if vl_acc > best_val_acc:
             best_val_acc = vl_acc
             torch.save(model.state_dict(), config_options["checkpoint_path"])
+            epochs_since_improvement = 0
+
             if config_options["verbose"]:
                 print(f"Saved best model (val acc={round(best_val_acc, 4)})")
 
@@ -419,7 +429,7 @@ def run_train(config_options):
     if config_options["verbose"]:
         print(f"\nBest validation accuracy: {round(best_val_acc, 4)}")
 
-    plot_curves(history, config_options["plot_path"])
+    plot_curves(history, config_options)
 
 
 def run_eval(config_options):
@@ -470,9 +480,21 @@ def run_predict(config_options, text: str, title: str):
     )
     model.eval()
 
+    # DEBUG: below
+    if config_options["verbose"]:
+        print(f"User entered text has crude length of {len(text.split())}")
+
     tokens = torch.tensor(
         vocab.encode(title, text, config_options["max_seq_len"]), dtype=torch.long
     ).unsqueeze(0)
+
+    # DEBUG: below
+    if config_options["verbose"]:
+        print(f"User entered text has vocab length of {len(tokens)} ")
+
+    print("REMOVE THE DEBUG STATEMENTS LATER")
+    breakpoint()
+
     with torch.no_grad():
         logits = model(tokens)
         probs = torch.nn.functional.softmax(logits, dim=-1).squeeze()
