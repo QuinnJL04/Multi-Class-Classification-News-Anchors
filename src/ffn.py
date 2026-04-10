@@ -19,7 +19,7 @@ import torch.nn as nn
 import torch.nn.functional
 from torch.utils.data import DataLoader, Dataset
 from torch.optim import AdamW
-from torch.optim.lr_scheduler import CosineAnnealingLR
+from torch.optim.lr_scheduler import ExponentialLR
 import spacy
 
 config_map = {
@@ -38,17 +38,17 @@ config_map = {
     "classification_hidden_dim": 128,  # hidden dim of the final MLP classifier head
     # Training
     "batch_size": 32,
-    "num_epochs": 1000,
+    "num_epochs": 2_000,
     "learning_rate": 1e-4,
     "weight_decay": 1e-3,
     "grad_clip": 1.0,
-    "seed": 1337,
-    "early_stopping": False,
-    "early_stopping_patience": 80,
+    "seed": 1338,
+    "early_stopping": True,
+    "early_stopping_patience": 150,
     # I/O
     "verbose": False,
     "checkpoint_path": "../results/ffn/best_model.pt",
-    "log_every": 50,  # print loss every N batches
+    "log_every": 50,  # print training loss every N batches
     "plot_path": "../results/ffn/training_curves.png",
 }
 
@@ -317,7 +317,7 @@ def train_epoch(model, loader, optimizer, scheduler, device, config_options):
         total += y.size(0)
 
         if (step + 1) % config_options["log_every"] == 0 and config_options["verbose"]:
-            print(f"[step {step + 1}] loss={round(loss.item(), 4)}")
+            print(f"[step {step + 1}] training loss={round(loss.item(), 4)}")
 
     scheduler.step()
     return total_loss / total, correct / total
@@ -379,10 +379,11 @@ def run_train(config_options):
         lr=config_options["learning_rate"],
         weight_decay=config_options["weight_decay"],
     )
-    scheduler = CosineAnnealingLR(optimizer, T_max=config_options["num_epochs"])
+    scheduler = ExponentialLR(optimizer, gamma=0.99)
 
     history = {"train_loss": [], "val_loss": [], "train_acc": [], "val_acc": []}
     best_val_acc = 0.0
+    best_val_loss = float("inf")
     epochs_since_improvement = 0
 
     if config_options["verbose"]:
@@ -413,10 +414,18 @@ def run_train(config_options):
         if vl_acc > best_val_acc:
             best_val_acc = vl_acc
             torch.save(model.state_dict(), config_options["checkpoint_path"])
-            epochs_since_improvement = 0
 
             if config_options["verbose"]:
                 print(f"Saved best model (val acc={round(best_val_acc, 4)})")
+
+        if vl_loss < best_val_loss:
+            best_val_loss = vl_loss
+            if config_options["verbose"]:
+                print(
+                    "Patience reset since current val loss is better than previous best val loss"
+                )
+
+            epochs_since_improvement = 0
 
         if config_options["early_stopping"]:
             if epochs_since_improvement >= config_options["early_stopping_patience"]:
