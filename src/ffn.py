@@ -37,13 +37,13 @@ config_map = {
     # Classification head
     "classification_hidden_dim": 128,  # hidden dim of the final MLP classifier head
     # Training
-    "batch_size": 32,
+    "batch_size": 12,
     "num_epochs": 2_000,
     "learning_rate": 1e-4,
     "weight_decay": 1e-3,
     "grad_clip": 1.0,
-    "seed": 1338,
-    "early_stopping": True,
+    "seed": 1339,
+    "early_stopping": False,
     "early_stopping_patience": 150,
     # I/O
     "verbose": False,
