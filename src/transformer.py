@@ -1,10 +1,5 @@
-# Vijay, Quinn, Paolo FFN Transformer model
+# Vijay, Quinn, Paolo Transformer w/ FFN model
 # much of this is based off notebooks 9, 10, and 11
-
-# Usage:
-# python ffn.py --mode train
-# python ffn.py --mode eval
-# python ffn.py --mode predict --text "Your article text here"
 
 import argparse
 import math

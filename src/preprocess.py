@@ -29,14 +29,6 @@ for resource, kind in [
 LEMMATIZER = WordNetLemmatizer()
 STOPWORDS = set(stopwords.words("english")) - {"no", "not", "nor", "never", "against"}
 
-# qbias csv uses "left", "right", and either "center" or "neutral"
-LABEL_MAP = {
-    "left": "left",
-    "right": "right",
-    "center": "center",
-    "neutral": "center",
-}
-
 
 def clean_text(text: str, lemmatize: bool = True) -> str:
     if not isinstance(text, str) or not text.strip():
@@ -74,17 +66,6 @@ def clean_text(text: str, lemmatize: bool = True) -> str:
     return " ".join(tokens)
 
 
-def find_column(df: pd.DataFrame, candidates: list, required: bool = True):
-    for c in candidates:
-        if c in df.columns:
-            return c
-    if required:
-        raise ValueError(
-            f"Could not find any of {candidates} in columns: {list(df.columns)}"
-        )
-    return None
-
-
 def balance_split(df: pd.DataFrame, seed: int) -> pd.DataFrame:
     min_count = df["label"].value_counts().min()
     balanced = pd.concat(
@@ -104,15 +85,12 @@ def main(lemmatize: bool, random_seed: int) -> None:
     df = pd.read_csv(INPUT_CSV, low_memory=False)
     print(f"Loaded {len(df):,} rows -- columns: {list(df.columns)}")
 
-    # find the relevant columns
-    text_col = find_column(df, ["text", "content", "article", "body"])
-    label_col = find_column(
-        df, ["bias_rating", "bias", "label", "leaning", "political_leaning"]
-    )
-    title_col = find_column(df, ["heading", "title"], required=False)
+    text_col = "text"
+    label_col = "bias_rating"
+    title_col = "title"
 
     # normalize labels
-    df["label"] = df[label_col].str.strip().str.lower().map(LABEL_MAP)
+    df["label"] = df[label_col].str.strip().str.lower()
 
     before = len(df)
     df = df.dropna(subset=["label"]).copy()
