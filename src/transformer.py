@@ -32,13 +32,13 @@ config_map = {
     # Classification head
     "classification_hidden_dim": 128,  # hidden dim of the final MLP classifier head
     # Training
-    "batch_size": 12,
+    "batch_size": 32,
     "num_epochs": 2_000,
     "learning_rate": 1e-4,
     "weight_decay": 1e-3,
     "grad_clip": 1.0,
-    "seed": 1339,
-    "early_stopping": False,
+    "seed": 1338,
+    "early_stopping": True,
     "early_stopping_patience": 150,
     # I/O
     "verbose": False,
@@ -270,7 +270,7 @@ def plot_curves(history: dict, config_options: dict):
         history["train_acc"],
         "o-",
         label="Train acc",
-        color="#2563eb",
+        color="r",
         linewidth=2,
         markersize=5,
     )
@@ -279,7 +279,7 @@ def plot_curves(history: dict, config_options: dict):
         history["val_acc"],
         "s--",
         label="Val acc",
-        color="#dc2626",
+        color="b",
         linewidth=2,
         markersize=5,
     )
@@ -417,7 +417,7 @@ def run_train(config_options):
             best_val_loss = vl_loss
             if config_options["verbose"]:
                 print(
-                    "Patience reset since current val loss is better than previous best val loss"
+                    "Patience reset: Current val loss is better than previous best val loss"
                 )
 
             epochs_since_improvement = 0
@@ -458,19 +458,41 @@ def run_eval(config_options):
 
     # Per-class accuracy
     model.eval()
-    per_class = {k: {"correct": 0, "total": 0} for k in LABEL_MAP}
+    per_class = {
+        k: {"tp": 0, "fp": 0, "fn": 0, "correct": 0, "total": 0} for k in LABEL_MAP
+    }
     with torch.no_grad():
         for x, y in test_loader:
             x, y = x.to(device), y.to(device)
             preds = model(x).argmax(dim=-1)
             for pred, true in zip(preds.cpu().tolist(), y.cpu().tolist()):
-                label = IDX_TO_LABEL[true]
-                per_class[label]["total"] += 1
-                per_class[label]["correct"] += int(pred == true)
+                true_label = IDX_TO_LABEL[true]
+                pred_label = IDX_TO_LABEL[pred]
+
+                per_class[true_label]["total"] += 1
+                per_class[true_label]["correct"] += int(pred == true)
+
+                if pred == true:
+                    per_class[true_label]["tp"] += 1
+                else:
+                    per_class[true_label]["fn"] += 1
+                    per_class[pred_label]["fp"] += 1
+
     print("\nPer-class accuracy:")
     for label, counts in per_class.items():
         acc = counts["correct"] / max(counts["total"], 1)
         print(f"{label}: {round(acc, 4)}  ({counts['correct']}/{counts['total']})")
+
+    f1_scores = []
+    for label, c in per_class.items():
+        acc = c["correct"] / max(c["total"], 1)
+        prec = c["tp"] / max(c["tp"] + c["fp"], 1)
+        rec = c["tp"] / max(c["tp"] + c["fn"], 1)
+        f1 = 2 * prec * rec / max(prec + rec, 1e-8)
+        f1_scores.append(f1)
+
+    macro_f1 = sum(f1_scores) / len(f1_scores)
+    print(f"\n  Macro F1: {round(macro_f1, 4)}")
 
 
 def run_predict(config_options, text: str, title: str):
