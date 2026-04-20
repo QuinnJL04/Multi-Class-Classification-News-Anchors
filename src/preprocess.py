@@ -9,6 +9,9 @@ from nltk.corpus import stopwords
 from nltk.stem import WordNetLemmatizer
 from sklearn.model_selection import train_test_split
 
+# temp global to balance all data
+CLASS_BALANCE = True
+
 # harcoded these for the time being;w
 INPUT_CSV = Path("../data/Qbias/allsides_balanced_news_headlines-texts.csv")
 OUTPUT_DIR = Path("../data/processed")
@@ -25,14 +28,6 @@ for resource, kind in [
 
 LEMMATIZER = WordNetLemmatizer()
 STOPWORDS = set(stopwords.words("english")) - {"no", "not", "nor", "never", "against"}
-
-# qbias csv uses "left", "right", and either "center" or "neutral"
-LABEL_MAP = {
-    "left": "left",
-    "right": "right",
-    "center": "center",
-    "neutral": "center",
-}
 
 
 def clean_text(text: str, lemmatize: bool = True) -> str:
@@ -71,15 +66,15 @@ def clean_text(text: str, lemmatize: bool = True) -> str:
     return " ".join(tokens)
 
 
-def find_column(df: pd.DataFrame, candidates: list, required: bool = True):
-    for c in candidates:
-        if c in df.columns:
-            return c
-    if required:
-        raise ValueError(
-            f"Could not find any of {candidates} in columns: {list(df.columns)}"
-        )
-    return None
+def balance_split(df: pd.DataFrame, seed: int) -> pd.DataFrame:
+    min_count = df["label"].value_counts().min()
+    balanced = pd.concat(
+        [
+            group.sample(n=min_count, random_state=seed)
+            for _, group in df.groupby("label")
+        ]
+    )
+    return balanced.sample(frac=1, random_state=seed).reset_index(drop=True)
 
 
 def main(lemmatize: bool, random_seed: int) -> None:
@@ -90,15 +85,12 @@ def main(lemmatize: bool, random_seed: int) -> None:
     df = pd.read_csv(INPUT_CSV, low_memory=False)
     print(f"Loaded {len(df):,} rows -- columns: {list(df.columns)}")
 
-    # find the relevant columns
-    text_col = find_column(df, ["text", "content", "article", "body"])
-    label_col = find_column(
-        df, ["bias_rating", "bias", "label", "leaning", "political_leaning"]
-    )
-    title_col = find_column(df, ["heading", "title"], required=False)
+    text_col = "text"
+    label_col = "bias_rating"
+    title_col = "title"
 
     # normalize labels
-    df["label"] = df[label_col].str.strip().str.lower().map(LABEL_MAP)
+    df["label"] = df[label_col].str.strip().str.lower()
 
     before = len(df)
     df = df.dropna(subset=["label"]).copy()
@@ -126,7 +118,6 @@ def main(lemmatize: bool, random_seed: int) -> None:
     X = df_final["clean_text"]
     y = df_final["label"]
 
-    # NOTE: y_train, y_val, and y_test currently not being used because we haven't actually implemented the model training and testing yet
     X_train, X_temp, y_train, y_temp = train_test_split(
         X, y, test_size=0.20, random_state=random_seed, stratify=y
     )
@@ -134,34 +125,38 @@ def main(lemmatize: bool, random_seed: int) -> None:
         X_temp, y_temp, test_size=0.50, random_state=random_seed, stratify=y_temp
     )
 
+    splits = {
+        "train": df_final.loc[X_train.index],
+        "val": df_final.loc[X_val.index],
+        "test": df_final.loc[X_test.index],
+    }
+
     # save this to corresponding csv files
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    for split_name, idx in [
-        ("train", X_train.index),
-        ("val", X_val.index),
-        ("test", X_test.index),
-    ]:
-        df_final.loc[idx].to_csv(OUTPUT_DIR / f"{split_name}.csv", index=False)
+    for split_name, split_df in splits.items():
+        if CLASS_BALANCE:
+            before_balance = len(split_df)
+            split_df = balance_split(split_df, seed=seed)
+            print(f"{split_name} balanced. {before_balance} now {len(split_df)}")
 
-    for name, idx in [
-        ("train", X_train.index),
-        ("val", X_val.index),
-        ("test", X_test.index),
-    ]:
-        split = df_final.loc[idx]
-        null_count = split["clean_text"].isna().sum()
-        empty_count = (split["clean_text"].str.len() == 0).sum()
+        split_df.to_csv(OUTPUT_DIR / f"{split_name}.csv", index=False)
+
+        null_count = split_df["clean_text"].isna().sum()
+        empty_count = (split_df["clean_text"].str.len() == 0).sum()
+
         status = (
-            f"  WARNING: nulls={null_count} empty={empty_count}"
+            f"WARNING: nulls={null_count} empty={empty_count}"
             if (null_count or empty_count)
-            else "  ok"
+            else "ok"
         )
         print(
-            f"[{name}] {len(split):,} articles -- {split['label'].value_counts().to_dict()} {status}"
+            f"[{split_name}] {len(split_df):,} articles -- {split_df['label'].value_counts().to_dict()} {status}"
         )
 
 
 if __name__ == "__main__":
-    # TODO: possibly make this an argparse program so we can feed in other args
-    main(True, 1337)
+    # TODO: make this an argparse program so we can feed in other args
+    seed = 1337
+    lemmatize = True
+    main(lemmatize, seed)

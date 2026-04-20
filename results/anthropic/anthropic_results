@@ -1,0 +1,15 @@
+Skipped 3 examples
+Overall Accuracy for batch ending in '6H3gGTWnkZ': 0.4418
+
+Per-class accuracy:
+    center: 0.6863  (291/424)
+    left: 0.2571  (109/424)
+    right: 0.3821  (162/424)
+
+Skipped 3 examples
+Overall Accuracy for batch ending in 'NXWX6UnJgv': 0.4465
+
+Per-class accuracy:
+    center: 0.6887  (292/424)
+    left: 0.2665  (113/424)
+    right: 0.3844  (163/424)
