@@ -1,4 +1,4 @@
-# Vijay, Quinn, Paolo Transformer w/ FFN model
+# Vijay, Quinn, Paolo Transformer w/ feed forward layers model
 # much of this is based off notebooks 9, 10, and 11
 
 import argparse
@@ -42,9 +42,9 @@ config_map = {
     "early_stopping_patience": 150,
     # I/O
     "verbose": False,
-    "checkpoint_path": "../results/ffn/best_model.pt",
+    "checkpoint_path": "../results/transformer/best_model.pt",
     "log_every": 50,  # print training loss every N batches
-    "plot_path": "../results/ffn/training_curves.png",
+    "plot_path": "../results/transformer/training_curves.png",
 }
 
 LABEL_MAP = {"left": 0, "center": 1, "right": 2}
@@ -352,7 +352,7 @@ def run_train(config_options):
         max_size=config_options["vocab_size"], min_freq=config_options["min_freq"]
     )
     vocab.build(train_df["clean_text"].fillna("").tolist(), config_options["verbose"])
-    vocab.save("../results/ffn/vocab.pt")
+    vocab.save("../results/transformer/vocab.pt")
 
     train_ds = NewsDataset(train_df, vocab, config_options["max_seq_len"])
     val_ds = NewsDataset(val_df, vocab, config_options["max_seq_len"])
@@ -439,7 +439,7 @@ def run_train(config_options):
 def run_eval(config_options):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    vocab = Vocab.load("../results/ffn/vocab.pt")
+    vocab = Vocab.load("../results/transformer/vocab.pt")
     _, _, test_df = load_data(config_options)
     test_ds = NewsDataset(test_df, vocab, config_options["max_seq_len"])
     test_loader = DataLoader(
@@ -497,7 +497,7 @@ def run_eval(config_options):
 
 def run_predict(config_options, text: str, title: str):
     device = torch.device("cpu")
-    vocab = Vocab.load("../results/ffn/vocab.pt")
+    vocab = Vocab.load("../results/transformer/vocab.pt")
     model = NewsClassifier(config_options, vocab_size=len(vocab)).to(device)
     model.load_state_dict(
         torch.load(
@@ -506,20 +506,9 @@ def run_predict(config_options, text: str, title: str):
     )
     model.eval()
 
-    # DEBUG: below
-    if config_options["verbose"]:
-        print(f"User entered text has crude length of {len(text.split())}")
-
     tokens = torch.tensor(
         vocab.encode(title, text, config_options["max_seq_len"]), dtype=torch.long
     ).unsqueeze(0)
-
-    # DEBUG: below
-    if config_options["verbose"]:
-        print(f"User entered text has vocab length of {len(tokens)} ")
-
-    print("REMOVE THE DEBUG STATEMENTS LATER")
-    breakpoint()
 
     with torch.no_grad():
         logits = model(tokens)
@@ -527,8 +516,7 @@ def run_predict(config_options, text: str, title: str):
 
     print("\nPrediction:")
     for label, idx in sorted(LABEL_MAP.items(), key=lambda x: x[1]):
-        bar = "█" * int(probs[idx].item() * 40)
-        print(f"{label:8s} {round(probs[idx].item(), 4)}  {bar}")
+        print(f"{label:8s} {round(probs[idx].item(), 4)}")
     pred = IDX_TO_LABEL[probs.argmax().item()]
     print(f"\nPredicted class: {pred.upper()}")
 
@@ -567,7 +555,7 @@ def main():
         if not args.text:
             parser.error("--mode predict requires --text")
         if not os.path.exists(config_options["checkpoint_path"]) or not os.path.exists(
-            "../results/ffn/vocab.pt"
+            "../results/transformer/vocab.pt"
         ):
             parser.error("No trained model found. Run --mode train first.")
         run_predict(config_options, args.text, args.title)

@@ -169,3 +169,15 @@ batch_2_results = retrieve_batch_results(MESSAGE_BATCH_ID[1])
 
 evaluate_anthropic_results(MESSAGE_BATCH_ID[0], batch_1_results)
 evaluate_anthropic_results(MESSAGE_BATCH_ID[1], batch_2_results)
+
+
+def main():
+    print("ERROR: This model won't actually work unless you have my API key")
+    print(
+        'This file is kept in the repository purelyto show how the analysis was done for this "model"'
+    )
+    return
+
+
+if __name__ == "__main__":
+    main()
